@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { challengeSchema } from "@/lib/validation";
+import { challengeSchema, challengeUpdateSchema } from "@/lib/validation";
 
 export async function GET() {
   const client = await createClient();
@@ -32,7 +32,7 @@ export async function PUT(req: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
   const { id, ...rest } = body;
-  const parsed = challengeSchema.partial().safeParse(rest);
+  const parsed = challengeUpdateSchema.safeParse(rest);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid challenge" }, { status: 400 });
   const { data, error } = await client.from("no_spend_challenges").update(parsed.data).eq("id", id).eq("user_id", user.id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

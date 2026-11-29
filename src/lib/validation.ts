@@ -47,6 +47,12 @@ export const challengeSchema = z.object({
   end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "Invalid end date" }),
 });
 
+/** Pausing/resuming a challenge only touches these fields. */
+export const challengeUpdateSchema = challengeSchema.partial().extend({
+  is_active: z.boolean().optional(),
+  spent_amount: z.number().nonnegative().optional(),
+});
+
 export type TransactionInput = z.infer<typeof transactionSchema>;
 export type BudgetInput = z.infer<typeof budgetSchema>;
 export type SavingsGoalInput = z.infer<typeof savingsGoalSchema>;

@@ -141,11 +141,16 @@ machine with Docker:
 ```bash
 # one-time: install the Supabase CLI (https://supabase.com/docs/guides/cli)
 supabase start
-supabase db reset        # applies supabase/migrations
+supabase db reset        # applies migrations (WARNING: wipes existing data)
 
 # print the local URL + anon key
 supabase status -o env
 ```
+
+> **Your data stays on this device.** Accounts, transactions, budgets and goals
+> live in the local Supabase Postgres Docker volume, so they survive app and
+> machine restarts. Do **not** run `supabase db reset` once you have real data —
+> it wipes the database. Avoid `supabase stop --no-backup` for the same reason.
 
 Create `.env.local` with the values from `supabase status`:
 

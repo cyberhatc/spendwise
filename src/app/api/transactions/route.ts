@@ -13,21 +13,33 @@ export async function GET(req: Request) {
   const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const pageSize = Math.min(500, Math.max(1, parseInt(url.searchParams.get("pageSize") ?? "10", 10) || 10));
   const search = url.searchParams.get("search") ?? "";
-  const category = url.searchParams.get("category") ?? "";
-  const type = url.searchParams.get("type") ?? "";
-  const month = url.searchParams.get("month") ?? "";
+  const rawCategory = url.searchParams.get("category") ?? "";
+  const rawType = url.searchParams.get("type") ?? "";
+  const rawMonth = url.searchParams.get("month") ?? "";
+
+  // "all" is the UI's empty value, and month must be YYYY-MM.
+  const category = rawCategory === "all" ? "" : rawCategory;
+  const type = rawType === "all" ? "" : rawType;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : "";
 
   let query = client
     .from("transactions")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("user_id", user.id)
     .order("date", { ascending: false })
     .order("created_at", { ascending: false });
 
-  if (type) query = query.eq("type", type);
+  if (type === "income" || type === "expense") query = query.eq("type", type);
   if (category) query = query.eq("category", category);
-  if (month) query = query.gte("date", `${month}-01`).lte("date", `${month}-31`);
-  if (search) query = query.or(`description.ilike.%${encodeURIComponent(search)}%,category.ilike.%${encodeURIComponent(search)}%`);
+  if (month) {
+    const [year, monthNumber] = month.split("-").map(Number);
+    const nextMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10);
+    query = query.gte("date", `${month}-01`).lt("date", nextMonth);
+  }
+  const safeSearch = search.replace(/[%,()_\\]/g, " ").trim();
+  if (safeSearch) {
+    query = query.or(`description.ilike.%${safeSearch}%,category.ilike.%${safeSearch}%`);
+  }
 
   const { data, error, count } = await query.range((page - 1) * pageSize, page * pageSize - 1);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -59,7 +71,7 @@ export async function POST(req: Request) {
   }).select().single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: t }, { status: 201 });
+  return NextResponse.json({ data }, { status: 201 });
 }
 
 export async function PUT(req: Request) {
@@ -100,10 +112,9 @@ export async function DELETE(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
-  const userId = searchParams.get("userId");
-  if (!id || !userId) return NextResponse.json({ error: "id and userId are required" }, { status: 400 });
+  if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 
-  const { error } = await client.from("transactions").delete().eq("id", id).eq("user_id", userId);
+  const { error } = await client.from("transactions").delete().eq("id", id).eq("user_id", user.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

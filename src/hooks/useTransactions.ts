@@ -47,9 +47,9 @@ export function useTransactions(filters: TransactionFilters = {}) {
     if (filters.page) params.set("page", String(filters.page));
     if (filters.pageSize) params.set("pageSize", String(filters.pageSize));
     if (filters.search) params.set("search", filters.search);
-    if (filters.category) params.set("category", filters.category);
+    if (filters.category && filters.category !== "all") params.set("category", filters.category);
     if (filters.type && filters.type !== "all") params.set("type", filters.type);
-    if (filters.month) params.set("month", filters.month);
+    if (filters.month && filters.month !== "all") params.set("month", filters.month);
     return params.toString();
   }, [filters.page, filters.pageSize, filters.search, filters.category, filters.type, filters.month]);
 
@@ -116,7 +116,7 @@ export function useTransactions(filters: TransactionFilters = {}) {
   const remove = useCallback(
     async (id: string) => {
       if (!user) throw new Error("Not authenticated");
-      const res = await fetch(`/api/transactions?id=${id}&userId=${user.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/transactions?id=${id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to delete transaction");
       notifyTransactionsChanged();
