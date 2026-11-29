@@ -9,7 +9,7 @@ interface AuthContextValue {
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error?: string }>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ error?: string; needsConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   resetPassword: (token: string, password: string) => Promise<{ error?: string }>;
@@ -59,12 +59,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUp = useCallback(async (email: string, password: string, fullName: string) => {
-    const { error } = await createClient().auth.signUp({
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    const { data, error } = await createClient().auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: {
+        data: { full_name: fullName },
+        emailRedirectTo: `${appUrl}/auth/callback?next=/dashboard`,
+      },
     });
-    return { error: error?.message ?? undefined };
+    return {
+      error: error?.message ?? undefined,
+      needsConfirmation: !error && !data.session,
+    };
   }, []);
 
   const signOut = useCallback(async () => {
@@ -75,8 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const requestPasswordReset = useCallback(async (email: string) => {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     const { error } = await createClient().auth.resetPasswordForEmail(email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/reset-password`,
+      redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
     });
     return { error: error?.message ?? undefined };
   }, []);

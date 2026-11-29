@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
+import { useHydrated } from "@/hooks/useHydrated";
+import { MailCheck } from "lucide-react";
 
 const signupSchema = z
   .object({
@@ -26,7 +28,9 @@ export default function SignupPage() {
   const router = useRouter();
   const { signUp } = useAuth();
   const { toast } = useToast();
+  const hydrated = useHydrated();
   const [formError, setFormError] = useState<string | null>(null);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const {
     register,
     handleSubmit,
@@ -38,14 +42,38 @@ export default function SignupPage() {
 
   const onSubmit = async (values: SignupValues) => {
     setFormError(null);
-    const { error } = await signUp(values.email, values.password, values.fullName);
+    const { error, needsConfirmation } = await signUp(values.email, values.password, values.fullName);
     if (error) {
       setFormError(error);
+      return;
+    }
+    if (needsConfirmation) {
+      setAwaitingConfirmation(true);
       return;
     }
     toast("Account created — welcome to SpendWise!");
     router.push("/dashboard");
   };
+
+  if (awaitingConfirmation) {
+    return (
+      <Card className="p-8 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-primary-600">
+          <MailCheck className="h-7 w-7" />
+        </div>
+        <h1 className="mt-4 font-display text-2xl font-bold text-ink-900">Check your email</h1>
+        <p className="mt-2 text-sm text-ink-600">
+          We sent a confirmation link to your inbox. Open it to activate your account and sign in automatically.
+        </p>
+        <Link
+          href="/login"
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-xl bg-primary-500 px-6 text-sm font-semibold text-white transition-colors hover:bg-primary-600"
+        >
+          Back to log in
+        </Link>
+      </Card>
+    );
+  }
 
   return (
     <Card className="p-8">
@@ -58,7 +86,7 @@ export default function SignupPage() {
         <Input label="Full name" placeholder="Aarav Mehta" autoComplete="name" error={errors.fullName?.message} {...register("fullName")} />
         <Input label="Email address" type="email" placeholder="you@college.edu" autoComplete="email" error={errors.email?.message} {...register("email")} />
         <Input label="Password" type="password" placeholder="Minimum 8 characters" autoComplete="new-password" error={errors.password?.message} {...register("password")} />
-        <Button type="submit" loading={isSubmitting} fullWidth size="lg">
+        <Button type="submit" loading={isSubmitting} disabled={!hydrated} fullWidth size="lg">
           Create account
         </Button>
       </form>

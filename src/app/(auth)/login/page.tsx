@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
+import { useHydrated } from "@/hooks/useHydrated";
 import { APP_NAME } from "@/lib/constants";
 
 const loginSchema = z.object({
@@ -24,6 +25,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { signIn } = useAuth();
   const { toast } = useToast();
+  const hydrated = useHydrated();
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -74,7 +76,7 @@ export default function LoginPage() {
             Forgot password?
           </Link>
         </div>
-        <Button type="submit" loading={isSubmitting} fullWidth size="lg">
+        <Button type="submit" loading={isSubmitting} disabled={!hydrated} fullWidth size="lg">
           Log in
         </Button>
       </form>

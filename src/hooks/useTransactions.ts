@@ -23,6 +23,19 @@ export interface TransactionResult {
 
 const EMPTY: TransactionResult = { transactions: [], total: 0, page: 1, pageSize: 10, totalPages: 1 };
 
+/**
+ * Every `useTransactions` instance keeps its own state. Mutations happen inside
+ * the transaction modal (a separate hook instance), so lists elsewhere on the
+ * page need to be told to reload. A window event keeps those instances in sync.
+ */
+const TRANSACTIONS_CHANGED_EVENT = "spendwise:transactions-changed";
+
+function notifyTransactionsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(TRANSACTIONS_CHANGED_EVENT));
+  }
+}
+
 export function useTransactions(filters: TransactionFilters = {}) {
   const [result, setResult] = useState<TransactionResult>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -65,6 +78,12 @@ export function useTransactions(filters: TransactionFilters = {}) {
     return () => clearTimeout(t);
   }, [authLoading, load]);
 
+  useEffect(() => {
+    const onChange = () => void load();
+    window.addEventListener(TRANSACTIONS_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(TRANSACTIONS_CHANGED_EVENT, onChange);
+  }, [load]);
+
   const add = useCallback(
     async (input: Omit<Transaction, "id" | "user_id" | "created_at">) => {
       const res = await fetch("/api/transactions", {
@@ -74,10 +93,10 @@ export function useTransactions(filters: TransactionFilters = {}) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to add transaction");
-      await load();
+      notifyTransactionsChanged();
       return json.data as Transaction;
     },
-    [load]
+    []
   );
 
   const update = useCallback(
@@ -89,9 +108,9 @@ export function useTransactions(filters: TransactionFilters = {}) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to update transaction");
-      await load();
+      notifyTransactionsChanged();
     },
-    [load]
+    []
   );
 
   const remove = useCallback(
@@ -100,9 +119,9 @@ export function useTransactions(filters: TransactionFilters = {}) {
       const res = await fetch(`/api/transactions?id=${id}&userId=${user.id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to delete transaction");
-      await load();
+      notifyTransactionsChanged();
     },
-    [load, user]
+    [user]
   );
 
   return { ...result, loading, error, reload: load, add, update, remove };

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
+import { useHydrated } from "@/hooks/useHydrated";
 
 const forgotSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -20,6 +21,7 @@ type ForgotValues = z.infer<typeof forgotSchema>;
 export default function ForgotPasswordPage() {
   const { requestPasswordReset } = useAuth();
   const { toast } = useToast();
+  const hydrated = useHydrated();
   const [sent, setSent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -57,7 +59,7 @@ export default function ForgotPasswordPage() {
         <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4" noValidate>
           {formError ? <div className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-600">{formError}</div> : null}
           <Input label="Email address" type="email" placeholder="you@college.edu" autoComplete="email" error={errors.email?.message} {...register("email")} />
-          <Button type="submit" loading={isSubmitting} fullWidth size="lg">
+          <Button type="submit" loading={isSubmitting} disabled={!hydrated} fullWidth size="lg">
             Send reset link
           </Button>
         </form>

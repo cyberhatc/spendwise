@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
+import { useHydrated } from "@/hooks/useHydrated";
 
 const resetSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
@@ -22,6 +23,7 @@ export default function ResetPasswordPage() {
   const router = useRouter();
   const { resetPassword } = useAuth();
   const { toast } = useToast();
+  const hydrated = useHydrated();
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -52,7 +54,7 @@ export default function ResetPasswordPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4" noValidate>
         {formError ? <div className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-600">{formError}</div> : null}
         <Input label="New password" type="password" placeholder="Minimum 8 characters" autoComplete="new-password" error={errors.password?.message} {...register("password")} />
-        <Button type="submit" loading={isSubmitting} fullWidth size="lg">
+        <Button type="submit" loading={isSubmitting} disabled={!hydrated} fullWidth size="lg">
           Update password
         </Button>
       </form>

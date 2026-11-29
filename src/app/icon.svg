@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SpendWise">
+  <rect width="64" height="64" rx="16" fill="#6c63ff"/>
+  <path d="M32 11l4.6 16.4L53 32l-16.4 4.6L32 53l-4.6-16.4L11 32l16.4-4.6z" fill="#ffffff"/>
+  <path d="M47 12l1.8 5.2L54 19l-5.2 1.8L47 26l-1.8-5.2L40 19l5.2-1.8z" fill="#ffffff" opacity="0.85"/>
+</svg>

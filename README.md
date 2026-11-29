@@ -133,6 +133,36 @@ http://localhost:3000/auth/callback
 5. Configure **Row Level Security**: the migration files include the required RLS policies.
    Enable RLS on all tables and ensure policies reference `auth.uid()`.
 
+### Local Supabase (no cloud account needed)
+
+The repo includes `supabase/config.jsonc`, so you can run the whole backend on your
+machine with Docker:
+
+```bash
+# one-time: install the Supabase CLI (https://supabase.com/docs/guides/cli)
+supabase start
+supabase db reset        # applies supabase/migrations
+
+# print the local URL + anon key
+supabase status -o env
+```
+
+Create `.env.local` with the values from `supabase status`:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<ANON_KEY from supabase status>
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+```
+
+Email confirmations are disabled locally, so sign-up signs you in immediately.
+The app only needs Postgres, Auth and the REST API; if Docker has trouble pulling
+optional images, start the minimal stack:
+
+```bash
+supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,mailpit,edge-runtime,logflare,vector,supavisor
+```
+
 ### Tables
 
 | Table | Purpose |
@@ -165,7 +195,6 @@ See [`.env.example`](./.env.example):
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-1.5-flash
 NEXT_PUBLIC_APP_URL=http://localhost:3000
@@ -265,7 +294,6 @@ configuring the Next.js framework preset, build command (`next build`), install 
    | --- | --- | --- |
    | `NEXT_PUBLIC_SUPABASE_URL` | Live mode | Supabase project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Live mode | Supabase anon public key |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Live mode | Server-side only (AI insights) |
    | `GEMINI_API_KEY` | Live mode | Google AI Studio key for the assistant |
    | `GEMINI_MODEL` | Optional | Defaults to `gemini-1.5-flash` |
    | `NEXT_PUBLIC_APP_URL` | Live mode | Your Vercel deployment URL, e.g. `https://spendwise.vercel.app` |
@@ -313,7 +341,6 @@ npm start
 - [ ] `npm run build` passes cleanly
 - [ ] Supabase project created, migrations applied, RLS enabled
 - [ ] `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` set
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` set (server-side only)
 - [ ] `GEMINI_API_KEY` set (server-side only; AI falls back gracefully if missing)
 - [ ] `NEXT_PUBLIC_APP_URL` set to the production URL
 - [ ] Supabase redirect URL allow-listed: `https://<your-domain>/auth/callback`

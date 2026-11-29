@@ -1,0 +1,2 @@
+-- SpendWise starts with an empty database by design.
+-- No seed/demo data is inserted here — every account tracks its own real money.

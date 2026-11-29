@@ -19,7 +19,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Badge } from "@/components/ui/Badge";
 import { categoryMeta } from "@/lib/constants";
 import { categoryBreakdown, monthlySeries, summarize } from "@/lib/analytics";
-import { CalendarDays, Plus, ArrowDownLeft, ArrowUpRight, PiggyBank, TrendingUp } from "lucide-react";
+import { CalendarDays, Plus, ArrowDownLeft, ArrowUpRight, PiggyBank, TrendingUp, Wallet, Target, Sparkles } from "lucide-react";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -118,6 +118,58 @@ export default function DashboardPage() {
           {error}
           <button className="ml-3 underline" onClick={() => router.refresh()}>Retry</button>
         </div>
+      ) : null}
+
+      {!loading && transactions.length === 0 ? (
+        <Card className="border-primary-100 bg-gradient-to-br from-primary-50/80 via-white to-white">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-xl">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-primary-700 ring-1 ring-primary-100">
+                <Sparkles className="h-3.5 w-3.5" /> Getting started
+              </span>
+              <h2 className="mt-3 font-display text-xl font-bold text-ink-900">Start tracking your real money</h2>
+              <p className="mt-1.5 text-sm text-ink-600">
+                Your dashboard comes alive as you record income and expenses. Add your first transaction — allowance,
+                scholarship, part-time pay, or that late-night chai run.
+              </p>
+            </div>
+            <Button onClick={() => setQuickAddOpen(true)} className="shrink-0">
+              <Plus className="h-4 w-4" /> Add first transaction
+            </Button>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <Link
+              href="/transactions"
+              className="group rounded-2xl border border-primary-100 bg-white p-4 transition-all hover:-translate-y-0.5 hover:shadow-card"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary-600">
+                <Wallet className="h-4 w-4" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink-900">Record income &amp; expenses</p>
+              <p className="mt-1 text-xs text-ink-500">Every rupee in and out, in one place.</p>
+            </Link>
+            <Link
+              href="/budgets"
+              className="group rounded-2xl border border-primary-100 bg-white p-4 transition-all hover:-translate-y-0.5 hover:shadow-card"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Target className="h-4 w-4" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink-900">Set monthly budgets</p>
+              <p className="mt-1 text-xs text-ink-500">Get warned at 80% and 100% of each limit.</p>
+            </Link>
+            <Link
+              href="/savings"
+              className="group rounded-2xl border border-primary-100 bg-white p-4 transition-all hover:-translate-y-0.5 hover:shadow-card"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <PiggyBank className="h-4 w-4" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink-900">Create a savings goal</p>
+              <p className="mt-1 text-xs text-ink-500">Track steady progress toward what matters.</p>
+            </Link>
+          </div>
+        </Card>
       ) : null}
 
       {/* Stat cards */}
