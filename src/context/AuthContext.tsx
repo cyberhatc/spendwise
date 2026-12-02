@@ -25,6 +25,8 @@ export interface LocalAuthUser {
     role?: "user" | "admin";
     currency?: string;
     theme?: "light" | "dark";
+    spending_limit_amount?: number;
+    spending_limit_period?: "daily" | "weekly" | "monthly";
   };
 }
 
@@ -37,7 +39,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   resetPassword: (email: string, password: string) => Promise<{ error?: string }>;
-  updateProfile: (patch: { full_name?: string; currency?: string; theme?: "light" | "dark" }) => Promise<{ error?: string }>;
+  updateProfile: (patch: { full_name?: string; currency?: string; theme?: "light" | "dark"; spending_limit_amount?: number; spending_limit_period?: "daily" | "weekly" | "monthly" }) => Promise<{ error?: string }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -52,6 +54,8 @@ function toAuthUser(u: any): LocalAuthUser {
       role: u.role,
       currency: u.currency,
       theme: u.theme,
+      spending_limit_amount: u.spending_limit_amount ?? 0,
+      spending_limit_period: u.spending_limit_period ?? "weekly",
     },
   };
 }
@@ -165,7 +169,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return {};
   }, []);
 
-  const updateProfile = useCallback(async (patch: { full_name?: string; currency?: string; theme?: "light" | "dark" }) => {
+  const updateProfile = useCallback(async (patch: { full_name?: string; currency?: string; theme?: "light" | "dark"; spending_limit_amount?: number; spending_limit_period?: "daily" | "weekly" | "monthly" }) => {
     const db = readDeviceDb();
     const current = getCurrentDeviceUser();
     if (!current) return { error: "Not logged in" };
@@ -176,6 +180,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       full_name: patch.full_name ?? db.users[idx].full_name,
       currency: patch.currency ?? db.users[idx].currency,
       theme: patch.theme ?? db.users[idx].theme,
+      spending_limit_amount: patch.spending_limit_amount ?? db.users[idx].spending_limit_amount,
+      spending_limit_period: patch.spending_limit_period ?? db.users[idx].spending_limit_period,
     };
     writeDeviceDb(db);
     setUser(toAuthUser(publicDeviceUser(db.users[idx])));

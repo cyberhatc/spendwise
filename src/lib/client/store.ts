@@ -10,6 +10,8 @@ export interface DeviceUser {
   role: Role;
   currency: string;
   theme: "light" | "dark";
+  spending_limit_amount?: number;
+  spending_limit_period?: "daily" | "weekly" | "monthly";
   created_at: string;
 }
 
@@ -172,6 +174,8 @@ export function publicDeviceUser(u: DeviceUser) {
     role: u.role,
     currency: u.currency,
     theme: u.theme,
+    spending_limit_amount: u.spending_limit_amount ?? 0,
+    spending_limit_period: u.spending_limit_period ?? "weekly",
     created_at: u.created_at,
   };
 }

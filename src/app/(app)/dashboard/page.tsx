@@ -17,18 +17,25 @@ import { CardSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Badge } from "@/components/ui/Badge";
+import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
+import { useToast } from "@/components/ui/Toast";
 import { categoryMeta } from "@/lib/constants";
 import { categoryBreakdown, monthlySeries, summarize } from "@/lib/analytics";
-import { CalendarDays, Plus, ArrowDownLeft, ArrowUpRight, PiggyBank, TrendingUp, Wallet, Target, Sparkles } from "lucide-react";
+import { CalendarDays, Plus, ArrowDownLeft, ArrowUpRight, PiggyBank, TrendingUp, Wallet, Target, Sparkles, AlertTriangle, BellRing } from "lucide-react";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, updateProfile } = useAuth();
   const { transactions, loading, error, add } = useTransactions({ pageSize: 1000 });
   const { goals } = useGoals();
   const { budgets } = useBudgets();
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const { toast } = useToast();
+  const [limitAmount, setLimitAmount] = useState<string>("");
+  const [limitPeriod, setLimitPeriod] = useState<"daily" | "weekly" | "monthly">("weekly");
+  const [savingLimit, setSavingLimit] = useState(false);
 
   const summary = useMemo(() => summarize(transactions), [transactions]);
   const series = useMemo(() => monthlySeries(transactions, 6), [transactions]);
@@ -71,6 +78,55 @@ export default function DashboardPage() {
 
   const goalSaved = goals.reduce((a, g) => a + g.saved_amount, 0);
   const goalTarget = goals.reduce((a, g) => a + g.target_amount, 0);
+
+  React.useEffect(() => {
+    const amt = user?.user_metadata?.spending_limit_amount;
+    const period = user?.user_metadata?.spending_limit_period;
+    if (typeof amt === "number" && amt > 0) setLimitAmount(String(amt));
+    if (period === "daily" || period === "weekly" || period === "monthly") setLimitPeriod(period);
+  }, [user?.user_metadata?.spending_limit_amount, user?.user_metadata?.spending_limit_period]);
+
+  const periodSpent = useMemo(() => {
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const startOfWeek = new Date(now);
+    const day = startOfWeek.getDay();
+    const diff = (day === 0 ? 6 : day - 1); // Monday start
+    startOfWeek.setDate(startOfWeek.getDate() - diff);
+    const weekStart = startOfWeek.toISOString().slice(0, 10);
+    const monthStart = today.slice(0, 7);
+    return transactions
+      .filter((t) => t.type === "expense")
+      .filter((t) => {
+        if (limitPeriod === "daily") return t.date === today;
+        if (limitPeriod === "weekly") return t.date >= weekStart && t.date <= today;
+        return t.date.startsWith(monthStart);
+      })
+      .reduce((a, t) => a + t.amount, 0);
+  }, [transactions, limitPeriod]);
+
+  const limitValue = Math.max(0, Number(limitAmount) || 0);
+  const limitRemaining = Math.max(0, limitValue - periodSpent);
+  const limitPercent = limitValue > 0 ? (periodSpent / limitValue) * 100 : 0;
+  const limitExceeded = limitValue > 0 && periodSpent > limitValue;
+
+  React.useEffect(() => {
+    if (!limitExceeded) return;
+    const key = `spendwise_limit_alert_${limitPeriod}_${new Date().toISOString().slice(0, 10)}`;
+    if (typeof window === "undefined") return;
+    if (window.localStorage.getItem(key)) return;
+    window.localStorage.setItem(key, "1");
+    toast(`Spending limit exceeded for this ${limitPeriod}.`, "error");
+  }, [limitExceeded, limitPeriod, toast]);
+
+  const saveLimit = async () => {
+    const amt = Math.max(0, Number(limitAmount) || 0);
+    setSavingLimit(true);
+    const { error } = await updateProfile({ spending_limit_amount: amt, spending_limit_period: limitPeriod });
+    setSavingLimit(false);
+    if (error) toast(error, "error");
+    else toast("Spending limit saved");
+  };
 
   if (authLoading) {
     return (
@@ -212,6 +268,75 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
+
+      {/* Spending limit */}
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary-600"><BellRing className="h-5 w-5" /></span>
+              <div>
+                <h2 className="font-display text-lg font-semibold text-ink-900">Spending limit</h2>
+                <p className="text-sm text-ink-500">Set a daily, weekly, or monthly limit and get alerted when exceeded.</p>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-36">
+              <Select label="Period" value={limitPeriod} onChange={(e) => setLimitPeriod(e.target.value as "daily" | "weekly" | "monthly")}>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </Select>
+            </div>
+            <div className="w-40">
+              <Input label="Limit (₹)" type="number" min="0" value={limitAmount} onChange={(e) => setLimitAmount(e.target.value)} placeholder="e.g. 2000" />
+            </div>
+            <Button onClick={() => void saveLimit()} loading={savingLimit}>Save limit</Button>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-2xl bg-mist/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-ink-600">
+                {limitPeriod === "daily" ? "Today's" : limitPeriod === "weekly" ? "This week's" : "This month's"} spending
+              </p>
+              <p className="mt-1 font-display text-2xl font-bold text-ink-900">{formatINR(periodSpent)} <span className="text-sm font-medium text-ink-500">/ {formatINR(limitValue || 0)}</span></p>
+            </div>
+            <div className="text-right">
+              <p className="text-sm font-medium text-ink-600">Money left</p>
+              <p className={`mt-1 font-display text-2xl font-bold ${limitExceeded ? "text-red-600" : "text-emerald-600"}`}>
+                {limitExceeded ? `-${formatINR(periodSpent - limitValue)}` : formatINR(limitRemaining)}
+              </p>
+            </div>
+          </div>
+          <div className="mt-4">
+            <ProgressBar value={limitValue > 0 ? limitPercent : 0} status={limitExceeded ? "over" : limitPercent >= 80 ? "warning" : "ok"} size="md" />
+            <div className="mt-2 flex items-center justify-between text-xs text-ink-500">
+              <span>{limitValue > 0 ? `${Math.min(100, limitPercent).toFixed(0)}% used` : "No limit set"}</span>
+              <span>{limitValue <= 0 ? "Set a limit to start tracking" : limitExceeded ? "Limit exceeded" : `${formatINR(limitRemaining)} left this ${limitPeriod === "daily" ? "day" : limitPeriod === "weekly" ? "week" : "month"}`}</span>
+            </div>
+          </div>
+          {limitExceeded ? (
+            <div className="mt-4 flex items-start gap-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-semibold">Spending limit exceeded</p>
+                <p>You’ve spent {formatINR(periodSpent)} this {limitPeriod}, which is {formatINR(periodSpent - limitValue)} over your {formatINR(limitValue)} limit.</p>
+              </div>
+            </div>
+          ) : limitValue > 0 && limitPercent >= 80 ? (
+            <div className="mt-4 flex items-start gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-semibold">Approaching limit</p>
+                <p>You’ve used {limitPercent.toFixed(0)}% of your {limitPeriod} limit. {formatINR(limitRemaining)} left.</p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </Card>
 
       {/* Charts + breakdown */}
       <div className="grid gap-6 lg:grid-cols-3">
