@@ -1,6 +1,7 @@
 -- SpendWise local seed
 -- Creates a real local admin user for device-local development.
 -- No dummy/demo transaction data is inserted.
+-- Safety: only seeds when there are no existing auth users (fresh local DB/reset).
 
 create extension if not exists pgcrypto;
 
@@ -10,7 +11,12 @@ declare
   admin_email text := 'admin@spendwise.local';
   admin_password text := 'SpendWise@123';
 begin
-  -- Create auth user if missing.
+  -- Only seed a default local admin on a fresh database.
+  if exists (select 1 from auth.users limit 1) then
+    return;
+  end if;
+
+  -- Create auth user.
   if not exists (select 1 from auth.users where id = admin_id) then
     insert into auth.users (
       id,

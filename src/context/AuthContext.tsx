@@ -96,7 +96,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback(
     async (patch: { full_name?: string; currency?: string; theme?: "light" | "dark" }) => {
-      const { error } = await createClient().auth.updateUser({
+      const client = createClient();
+      const { data: authData, error } = await client.auth.updateUser({
         data: {
           full_name: patch.full_name,
           currency: patch.currency,
@@ -104,6 +105,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       });
       if (error) return { error: error.message };
+
+      const currentUser = authData.user ?? (await client.auth.getUser()).data.user;
+      if (currentUser) {
+        const profilePatch: Record<string, string> = {};
+        if (patch.full_name !== undefined) profilePatch.full_name = patch.full_name;
+        if (patch.currency !== undefined) profilePatch.currency = patch.currency;
+        if (patch.theme !== undefined) profilePatch.theme = patch.theme;
+        if (Object.keys(profilePatch).length > 0) {
+          const { error: profileError } = await client
+            .from("profiles")
+            .update(profilePatch)
+            .eq("id", currentUser.id);
+          if (profileError) return { error: profileError.message };
+        }
+      }
+
       return {};
     },
     []
