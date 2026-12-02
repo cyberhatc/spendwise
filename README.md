@@ -1,5 +1,5 @@
 # spendwise
-Next.js · TypeScript · Tailwind CSS · Supabase · Recharts · Gemini AI
+Next.js · TypeScript · Tailwind CSS · Local JSON DB · Recharts · Gemini AI
 
 **Tagline:** Track Smart. Spend Better. Save More.
 
@@ -11,7 +11,7 @@ Next.js · TypeScript · Tailwind CSS · Supabase · Recharts · Gemini AI
 2. [Features](#features)
 3. [Tech stack](#tech-stack)
 4. [Getting started](#getting-started)
-5. [Supabase setup](#supabase-setup)
+5. [Local device database (offline)](#local-device-database-offline)
 6. [Gemini AI setup](#gemini-ai-setup)
 7. [Environment variables](#environment-variables)
 8. [Database schema & migrations](#database-schema--migrations)
@@ -40,7 +40,7 @@ subtle shadows and generous spacing.
 - Landing page with hero, feature grid, how it works, benefits, CTA and footer.
 
 ### Authentication
-- Sign up / login / logout, password reset (Supabase Auth), protected routes via
+- Local sign up / login / logout, password reset, protected routes via
   middleware, session persistence, route protection for all app pages.
 
 ### Dashboard (`/dashboard`)
@@ -85,7 +85,7 @@ subtle shadows and generous spacing.
 - **Charts:** Recharts
 - **Icons:** Lucide React
 - **Forms:** React Hook Form + Zod
-- **Backend / DB / Auth:** Supabase (PostgreSQL + Auth) with Row Level Security
+- **Backend / DB / Auth:** Local device JSON DB (`data/spendwise.json`) with local session auth
 - **AI:** Google Gemini API (server-side only)
 - **Currency:** Indian Rupees (₹) with Indian number formatting
 
@@ -95,7 +95,7 @@ subtle shadows and generous spacing.
 
 - Node.js 18.18+
 - npm 9+
-- A Supabase project ([supabase.com](https://supabase.com))
+- Node.js 18+
 
 ### Install & run
 
@@ -106,81 +106,38 @@ cd spendwise
 npm install
 
 cp .env.example .env.local
-# Fill in Supabase credentials (see below)
+# Optional: configure Gemini in .env.local
 
 npm run dev
 ```
 
 Open <http://localhost:3000>.
 
-## Supabase setup
+## Local device database (offline)
 
-1. Create a project at <https://supabase.com/dashboard>.
-2. Run all SQL files from `supabase/migrations/` against the SQL editor or via the CLI:
+SpendWise runs in **local device mode**. No Supabase, no online database, and no cloud setup required.
 
-```bash
-supabase db push
-# or manually paste each file from supabase/migrations into the Supabase SQL editor
-```
+- Data is stored on your device in `data/spendwise.json`.
+- Accounts, transactions, budgets, goals, splits, challenges, recurring items, and discounts stay on the same device.
+- The `data/` folder is gitignored so your local money data is not committed.
 
-3. Enable **Authentication → Providers → Email** (and optionally Google) in the Supabase dashboard.
-4. Add your local URL to the **Redirect URLs** allow-list:
-
-```
-http://localhost:3000/auth/callback
-```
-
-5. Configure **Row Level Security**: the migration files include the required RLS policies.
-   Enable RLS on all tables and ensure policies reference `auth.uid()`.
-
-### Local Supabase (no cloud account needed)
-
-The repo includes `supabase/config.jsonc`, so you can run the whole backend on your
-machine with Docker:
+### Run
 
 ```bash
-# one-time: install the Supabase CLI (https://supabase.com/docs/guides/cli)
-supabase start
-supabase db reset        # applies migrations (WARNING: wipes existing data)
-
-# print the local URL + anon key
-supabase status -o env
+npm install
+npm run dev
 ```
 
-> **Your data stays on this device.** Accounts, transactions, budgets and goals
-> live in the local Supabase Postgres Docker volume, so they survive app and
-> machine restarts. Do **not** run `supabase db reset` once you have real data —
-> it wipes the database. Avoid `supabase stop --no-backup` for the same reason.
+Open <http://localhost:3000>.
 
-Create `.env.local` with the values from `supabase status`:
+### Default local admin
 
-```
-NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<ANON_KEY from supabase status>
-NEXT_PUBLIC_APP_URL=http://localhost:3000
-```
+On first run (fresh local DB), SpendWise creates a real local admin account:
 
-Email confirmations are disabled locally, so sign-up signs you in immediately.
-A real local admin is seeded on `supabase db reset`: **admin@spendwise.local** / **SpendWise@123** (role: admin, INR).
+- **Email:** `admin@spendwise.local`
+- **Password:** `SpendWise@123`
 
-The app only needs Postgres, Auth and the REST API; if Docker has trouble pulling
-optional images, start the minimal stack:
-
-```bash
-supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,mailpit,edge-runtime,logflare,vector,supavisor
-```
-
-### Tables
-
-| Table | Purpose |
-| --- | --- |
-| `profiles` | User profile (name, avatar, currency, etc.) |
-| `transactions` | Income / expense entries with category, amount, date, type |
-| `budgets` | Monthly + category budgets |
-| `savings_goals` | Savings goals with targets and deadlines |
-| `recurring_transactions` | Recurring income / expense schedules |
-| `expense_splits` | Roommate expense splits / settlements |
-| `no_spend_challenges` | No-spend challenges and progress |
+You can also create your own account from the signup page. No email verification is required in local device mode.
 
 ## Gemini AI setup
 
@@ -200,31 +157,33 @@ GEMINI_MODEL=gemini-1.5-flash   # optional
 See [`.env.example`](./.env.example):
 
 ```
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-1.5-flash
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-## Database schema & migrations
+## Local data model
 
-Migrations live in [`supabase/migrations/`](./supabase/migrations). They create:
+Data is stored in `data/spendwise.json` on the device with these collections:
 
-- `profiles` table with user relationship and RLS
-- `transactions` table with category enum/check, amount, date, type, user_id + RLS
-- `budgets`, `savings_goals`, `recurring_transactions`, `expense_splits`, `no_spend_challenges`
-- Indexes on user_id and created_at/transaction date
+- `users` - local accounts (hashed password, role, currency, theme)
+- `sessions` - local login sessions
+- `transactions` - income/expense records
+- `budgets` - monthly category limits
+- `savings_goals` - savings targets/progress
+- `recurring_transactions` - recurring income/expenses
+- `expense_splits` - shared expense splits
+- `no_spend_challenges` - no-spend challenge tracking
+- `student_discounts` - student discount records
 
-All user-scoped tables include RLS policies so users can only read/insert/update their own rows.
+All data stays local to the device. No online database is required.
 
 ## Project structure
 
 ```
 spendwise/
-├── supabase/
-│   └── migrations/
-│       └── 20260101000000_init.sql
+├── data/                 # Local device DB (gitignored, auto-created)
+│   └── spendwise.json
 ├── src/
 │   ├── app/
 │   │   ├── (app)/               # Protected app pages
@@ -256,7 +215,7 @@ spendwise/
 │   ├── hooks/
 │   ├── services/
 │   ├── lib/
-│   │   ├── supabase/
+│   │   ├── data/                 # Local device DB (gitignored)
 │   │   ├── analytics.ts
 │   │   ├── format.ts
 │   │   ├── validation.ts
@@ -299,11 +258,9 @@ configuring the Next.js framework preset, build command (`next build`), install 
 
    | Variable | Required | Notes |
    | --- | --- | --- |
-   | `NEXT_PUBLIC_SUPABASE_URL` | Live mode | Supabase project URL |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Live mode | Supabase anon public key |
-   | `GEMINI_API_KEY` | Live mode | Google AI Studio key for the assistant |
+   | `NEXT_PUBLIC_APP_URL` | Optional | App URL (default http://localhost:3000) |
+   | `GEMINI_API_KEY` | Optional | Google AI Studio key for AI assistant |
    | `GEMINI_MODEL` | Optional | Defaults to `gemini-1.5-flash` |
-   | `NEXT_PUBLIC_APP_URL` | Live mode | Your Vercel deployment URL, e.g. `https://spendwise.vercel.app` |
 
 5. Redeploy after adding the variables (Vercel only injects env vars at build time for
    `NEXT_PUBLIC_*` values).
@@ -315,20 +272,6 @@ npm i -g vercel
 vercel login
 vercel        # preview deployment
 vercel --prod # production deployment
-```
-
-#### Post-deploy: Supabase auth redirect
-
-In the Supabase dashboard (**Authentication → URL Configuration**), add your Vercel URL:
-
-```
-https://<your-project>.vercel.app/auth/callback
-```
-
-And, for local dev, keep:
-
-```
-http://localhost:3000/auth/callback
 ```
 
 ### Other hosts
@@ -346,18 +289,17 @@ npm start
 ## Deployment checklist
 
 - [ ] `npm run build` passes cleanly
-- [ ] Supabase project created, migrations applied, RLS enabled
-- [ ] `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` set
+- [ ] Local data directory writable on device
 - [ ] `GEMINI_API_KEY` set (server-side only; AI falls back gracefully if missing)
-- [ ] `NEXT_PUBLIC_APP_URL` set to the production URL
-- [ ] Supabase redirect URL allow-listed: `https://<your-domain>/auth/callback`
+- [ ] `NEXT_PUBLIC_APP_URL` set if needed
+- [ ] Default local admin password changed if needed
 
 ## Security notes
 
-- Passwords are never stored or logged by the app; Supabase Auth handles credential storage.
+- Passwords are hashed locally (scrypt) and never stored in plain text.
 - The Gemini API key lives only in server-side environment variables and is never exposed
   to the browser.
-- Supabase Row Level Security policies restrict all queries to the authenticated user.
+- Data is stored locally on the device in `data/spendwise.json`; access is limited to that device/app instance.
 - Input validation is enforced with Zod on both client and server.
 
 ---

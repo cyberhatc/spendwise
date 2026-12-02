@@ -1,53 +1,55 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { recurringSchema } from "@/lib/validation";
+import { ensureLocalAdmin, getCurrentUser } from "@/lib/local/auth";
+import { newId, nowIso, readDb, writeDb } from "@/lib/local/db";
 
 export async function GET() {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { data, error } = await client.from("recurring_transactions").select("*").eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  const db = readDb();
+  return NextResponse.json({ data: db.recurring_transactions.filter((r) => r.user_id === user.id) });
 }
 
 export async function POST(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
   const parsed = recurringSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid recurring" }, { status: 400 });
-  const { data, error } = await client.from("recurring_transactions").insert({ user_id: user.id, ...parsed.data }).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data }, { status: 201 });
+  const row = { id: newId(), user_id: user.id, ...parsed.data, created_at: nowIso() };
+  const db = readDb();
+  db.recurring_transactions.push(row);
+  writeDb(db);
+  return NextResponse.json({ data: row }, { status: 201 });
 }
 
 export async function PUT(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const { id, ...rest } = body;
+  const { id, ...rest } = body ?? {};
   const parsed = recurringSchema.partial().safeParse(rest);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid recurring" }, { status: 400 });
-  const { data, error } = await client.from("recurring_transactions").update(parsed.data).eq("id", id).eq("user_id", user.id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
+  const db = readDb();
+  const idx = db.recurring_transactions.findIndex((r) => r.id === id && r.user_id === user.id);
+  if (idx < 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  db.recurring_transactions[idx] = { ...db.recurring_transactions[idx], ...parsed.data };
+  writeDb(db);
+  return NextResponse.json({ data: db.recurring_transactions[idx] });
 }
 
 export async function DELETE(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  const { error } = await client.from("recurring_transactions").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const db = readDb();
+  db.recurring_transactions = db.recurring_transactions.filter((r) => !(r.id === id && r.user_id === user.id));
+  writeDb(db);
   return NextResponse.json({ ok: true });
 }

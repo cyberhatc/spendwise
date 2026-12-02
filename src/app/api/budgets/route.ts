@@ -1,69 +1,49 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { ensureLocalAdmin, getCurrentUser } from "@/lib/local/auth";
+import { newId, nowIso, readDb, writeDb } from "@/lib/local/db";
 
-async function requireUser() {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
-  if (!user) return { client, user: null as null };
-  return { client, user };
-}
-
-export async function GET(req: Request) {
-  const { client, user } = await requireUser();
+export async function GET() {
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const url = new URL(req.url);
-  const userId = url.searchParams.get("userId");
-  const { data, error } = await client
-    .from("budgets")
-    .select("*")
-    .eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  const db = readDb();
+  return NextResponse.json({ data: db.budgets.filter((b) => b.user_id === user.id) });
 }
 
 export async function POST(req: Request) {
-  const { client, user } = await requireUser();
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const { id, userId, ...rest } = body;
-  const userIdFinal = userId ?? user.id;
-  if (!userIdFinal) return NextResponse.json({ error: "userId is required" }, { status: 400 });
-  const { category, monthly_limit } = rest;
-  if (!category || typeof monthly_limit !== "number") {
+  const { id, userId, ...rest } = body ?? {};
+  const category = String(rest.category ?? "");
+  const monthly_limit = Number(rest.monthly_limit);
+  if (!category || !Number.isFinite(monthly_limit)) {
     return NextResponse.json({ error: "category and monthly_limit are required" }, { status: 400 });
   }
-
+  const db = readDb();
   if (id) {
-    const { data, error } = await client
-      .from("budgets")
-      .update({ category, monthly_limit, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("user_id", userIdFinal)
-      .select()
-      .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ data });
+    const idx = db.budgets.findIndex((b) => b.id === id && b.user_id === user.id);
+    if (idx < 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    db.budgets[idx] = { ...db.budgets[idx], category, monthly_limit, updated_at: nowIso() };
+    writeDb(db);
+    return NextResponse.json({ data: db.budgets[idx] });
   }
-
-  const { data, error } = await client
-    .from("budgets")
-    .insert({ user_id: userIdFinal, category, monthly_limit })
-    .select()
-    .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data }, { status: 201 });
+  const row = { id: newId(), user_id: user.id, category, monthly_limit, created_at: nowIso() };
+  db.budgets.push(row);
+  writeDb(db);
+  return NextResponse.json({ data: row }, { status: 201 });
 }
 
 export async function DELETE(req: Request) {
-  const { client, user } = await requireUser();
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
-  const userId = searchParams.get("userId");
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  const { error } = await client.from("budgets").delete().eq("id", id).eq("user_id", userId ?? user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const db = readDb();
+  db.budgets = db.budgets.filter((b) => !(b.id === id && b.user_id === user.id));
+  writeDb(db);
   return NextResponse.json({ ok: true });
 }

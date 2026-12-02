@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { createClient } from "@/lib/supabase/server";
+import { ensureLocalAdmin, getCurrentUser } from "@/lib/local/auth";
+import { readDb } from "@/lib/local/db";
 import { categoryBreakdown, monthlySeries, summarize } from "@/lib/analytics";
 import { formatINR } from "@/lib/utils";
 import type { Transaction } from "@/types";
@@ -61,23 +62,17 @@ function localInsights(transactions: Transaction[]): Insight[] {
 }
 
 export async function GET() {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let transactions: Transaction[] = [];
-  const { data: txData, error } = await client
-    .from("transactions")
-    .select("*")
-    .eq("user_id", user.id)
-    .order("date", { ascending: false });
-  if (!error) transactions = (txData ?? []) as Transaction[];
+  const db = readDb();
+  const transactions = db.transactions
+    .filter((t) => t.user_id === user.id)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))) as Transaction[];
 
   const summary = summarize(transactions);
   const breakdown = categoryBreakdown(transactions, "expense");
-  const series = monthlySeries(transactions, 3);
-
   const insights: Insight[] = localInsights(transactions);
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -103,6 +98,5 @@ Return a short list of actionable insight strings.`;
     }
   }
 
-  const insightsOut: Insight[] = aiText ? insights : insights;
-  return NextResponse.json({ insights: insightsOut, aiGenerated, source: aiText ? "gemini" : "local", aiText, summary });
+  return NextResponse.json({ insights, aiGenerated, source: aiText ? "gemini" : "local", aiText, summary });
 }

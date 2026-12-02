@@ -1,85 +1,59 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { splitSchema } from "@/lib/validation";
+import { ensureLocalAdmin, getCurrentUser } from "@/lib/local/auth";
+import { newId, nowIso, readDb, writeDb } from "@/lib/local/db";
 
-export async function GET(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+export async function GET() {
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const url = new URL(req.url);
-  const userId = url.searchParams.get("userId");
-  const { data, error } = await client.from("expense_splits").select("*").eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  const db = readDb();
+  return NextResponse.json({ data: db.expense_splits.filter((s) => s.user_id === user.id) });
 }
 
 export async function POST(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const userId = body.userId ?? user.id;
   const parsed = splitSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid split" }, { status: 400 });
-  const { data, error } = await client.from("expense_splits").insert({ user_id: userId, ...parsed.data }).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data }, { status: 201 });
+  const row = { id: newId(), user_id: user.id, ...parsed.data, created_at: nowIso() };
+  const db = readDb();
+  db.expense_splits.push(row);
+  writeDb(db);
+  return NextResponse.json({ data: row }, { status: 201 });
 }
 
 export async function PUT(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const { id, ...rest } = body;
+  const { id, ...rest } = body ?? {};
   const parsed = splitSchema.partial().safeParse(rest);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid split" }, { status: 400 });
-  const { data, error } = await client.from("expense_splits").update(parsed.data).eq("id", id).eq("user_id", user.id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
+  const db = readDb();
+  const idx = db.expense_splits.findIndex((s) => s.id === id && s.user_id === user.id);
+  if (idx < 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  db.expense_splits[idx] = { ...db.expense_splits[idx], ...parsed.data, updated_at: nowIso() };
+  writeDb(db);
+  return NextResponse.json({ data: db.expense_splits[idx] });
+}
+
+export async function PATCH(req: Request) {
+  return PUT(req);
 }
 
 export async function DELETE(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  const { error } = await client.from("expense_splits").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const db = readDb();
+  db.expense_splits = db.expense_splits.filter((s) => !(s.id === id && s.user_id === user.id));
+  writeDb(db);
   return NextResponse.json({ ok: true });
-}
-
-export interface SplitBody {
-  id?: string;
-  userId?: string;
-  expense_name: string;
-  amount: number;
-  paid_by: string;
-  participants: string[];
-  status: "settled" | "pending";
-}
-
-export async function PATCH(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const body = (await req.json()) as SplitBody;
-  const { id, userId, ...rest } = body;
-  if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  const { data, error } = await client
-    .from("expense_splits")
-    .update({ ...rest, updated_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("user_id", userId ?? user.id)
-    .select()
-    .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
 }

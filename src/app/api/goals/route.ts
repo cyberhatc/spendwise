@@ -1,57 +1,55 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { savingsGoalSchema } from "@/lib/validation";
-import type { SavingsGoal } from "@/types";
+import { ensureLocalAdmin, getCurrentUser } from "@/lib/local/auth";
+import { newId, nowIso, readDb, writeDb } from "@/lib/local/db";
 
-export async function GET(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+export async function GET() {
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const url = new URL(req.url);
-  const userId = url.searchParams.get("userId");
-  const { data, error } = await client.from("savings_goals").select("*").eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  const db = readDb();
+  return NextResponse.json({ data: db.savings_goals.filter((g) => g.user_id === user.id) });
 }
 
 export async function POST(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const userId = body.userId ?? user.id;
   const parsed = savingsGoalSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid goal" }, { status: 400 });
-  const { data, error } = await client.from("savings_goals").insert({ user_id: userId, ...parsed.data }).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data }, { status: 201 });
+  const row = { id: newId(), user_id: user.id, ...parsed.data, created_at: nowIso() };
+  const db = readDb();
+  db.savings_goals.push(row);
+  writeDb(db);
+  return NextResponse.json({ data: row }, { status: 201 });
 }
 
 export async function PUT(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
-  const { id, userId, ...rest } = body;
+  const { id, userId, ...rest } = body ?? {};
   const parsed = savingsGoalSchema.partial().safeParse(rest);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid goal" }, { status: 400 });
-  const { data, error } = await client.from("savings_goals").update(parsed.data).eq("id", id).eq("user_id", userId ?? user.id).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
+  const db = readDb();
+  const idx = db.savings_goals.findIndex((g) => g.id === id && g.user_id === user.id);
+  if (idx < 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  db.savings_goals[idx] = { ...db.savings_goals[idx], ...parsed.data };
+  writeDb(db);
+  return NextResponse.json({ data: db.savings_goals[idx] });
 }
 
 export async function DELETE(req: Request) {
-  const client = await createClient();
-  const { data: userData } = await client.auth.getUser();
-  const user = userData.user;
+  ensureLocalAdmin();
+  const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  const { error } = await client.from("savings_goals").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const db = readDb();
+  db.savings_goals = db.savings_goals.filter((g) => !(g.id === id && g.user_id === user.id));
+  writeDb(db);
   return NextResponse.json({ ok: true });
 }
