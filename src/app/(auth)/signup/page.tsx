@@ -53,6 +53,7 @@ export default function SignupPage() {
     }
     toast("Account created — welcome to SpendWise!");
     router.push("/dashboard");
+    router.refresh();
   };
 
   if (awaitingConfirmation) {

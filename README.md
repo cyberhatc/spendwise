@@ -161,6 +161,8 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
 Email confirmations are disabled locally, so sign-up signs you in immediately.
+A real local admin is seeded on `supabase db reset`: **admin@spendwise.local** / **SpendWise@123** (role: admin, INR).
+
 The app only needs Postgres, Auth and the REST API; if Docker has trouble pulling
 optional images, start the minimal stack:
 

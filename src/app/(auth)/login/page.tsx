@@ -45,6 +45,7 @@ export default function LoginPage() {
     }
     toast("Welcome back to SpendWise!");
     router.push("/dashboard");
+    router.refresh();
   };
 
   return (

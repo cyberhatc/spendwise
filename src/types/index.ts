@@ -81,6 +81,7 @@ export interface Profile {
   avatar_url?: string;
   currency: string;
   theme: "light" | "dark";
+  role?: "user" | "admin";
   created_at: string;
 }
 

@@ -60,6 +60,10 @@ export default function ProfilePage() {
             <span className="font-medium text-ink-900">{user.email}</span>
           </div>
           <div className="flex justify-between">
+            <span className="text-ink-600">Role</span>
+            <span className="font-medium text-ink-900">{user.user_metadata?.role === "admin" ? "Admin" : "User"}</span>
+          </div>
+          <div className="flex justify-between">
             <span className="text-ink-600">Member since</span>
             <span className="font-medium text-ink-900">{new Date(user.created_at).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</span>
           </div>
