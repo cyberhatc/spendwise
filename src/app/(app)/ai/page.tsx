@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { CardSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { formatINR } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
+import { getCurrentDeviceUser, readDeviceDb } from "@/lib/client/store";
 
 interface Insight {
   id: string;
@@ -46,7 +47,14 @@ export default function AIAssistantPage() {
   const loadInsights = async () => {
     setInsightsLoading(true);
     try {
-      const res = await fetch("/api/ai/insights");
+      const dbUser = getCurrentDeviceUser();
+      const db = readDeviceDb();
+      const transactions = dbUser ? db.transactions.filter((t) => t.user_id === dbUser.id) : [];
+      const res = await fetch("/api/ai/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactions }),
+      });
       const json = await res.json();
       setInsights(json.insights ?? []);
       setAiGenerated(!!json.aiGenerated);
@@ -76,10 +84,13 @@ export default function AIAssistantPage() {
     setInput("");
     setSending(true);
     try {
+      const dbUser = getCurrentDeviceUser();
+      const db = readDeviceDb();
+      const transactions = dbUser ? db.transactions.filter((t) => t.user_id === dbUser.id) : [];
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next }),
+        body: JSON.stringify({ messages: next, transactions }),
       });
       const json = await res.json();
       const reply: string = json.reply ?? json.replyText ?? "Sorry, I could not respond right now.";

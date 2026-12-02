@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SavingsGoal } from "@/types";
 import { useAuth } from "@/context/AuthContext";
+import { getCurrentDeviceUser, nowIso, readDeviceDb, uid, writeDeviceDb } from "@/lib/client/store";
 
 export function useGoals() {
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
@@ -11,62 +12,48 @@ export function useGoals() {
   const { user, loading: authLoading } = useAuth();
 
   const load = useCallback(async () => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
+    if (!user) { setGoals([]); setLoading(false); return; }
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/goals");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to load goals");
-      setGoals(json.data ?? []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load goals");
-    } finally {
-      setLoading(false);
-    }
+      const dbUser = getCurrentDeviceUser();
+      if (!dbUser) throw new Error("Not authenticated");
+      const db = readDeviceDb();
+      setGoals(db.savings_goals.filter((g) => g.user_id === dbUser.id) as SavingsGoal[]);
+    } catch (e) { setError(e instanceof Error ? e.message : "Failed to load goals"); }
+    finally { setLoading(false); }
   }, [user]);
 
-  useEffect(() => {
-    if (authLoading) return;
-    void load();
-  }, [authLoading, load]);
+  useEffect(() => { if (authLoading) return; void load(); }, [authLoading, load]);
 
-  const create = useCallback(
-    async (input: { name: string; target_amount: number; saved_amount: number; deadline: string }) => {
-      const res = await fetch("/api/goals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to create goal");
-      setGoals((prev) => [...prev, json.data]);
-      return json.data;
-    },
-    []
-  );
+  const create = useCallback(async (input: { name: string; target_amount: number; saved_amount: number; deadline: string }) => {
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    const row = { id: uid(), user_id: dbUser.id, ...input, created_at: nowIso() } as SavingsGoal;
+    db.savings_goals.push(row);
+    writeDeviceDb(db);
+    setGoals((prev) => [...prev, row]);
+    return row;
+  }, []);
 
-  const update = useCallback(
-    async (id: string, patch: Partial<SavingsGoal>) => {
-      const res = await fetch("/api/goals", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...patch }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to update goal");
-      setGoals((prev) => prev.map((g) => (g.id === id ? json.data : g)));
-    },
-    []
-  );
+  const update = useCallback(async (id: string, patch: Partial<SavingsGoal>) => {
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    const idx = db.savings_goals.findIndex((g) => g.id === id && g.user_id === dbUser.id);
+    if (idx < 0) throw new Error("Goal not found");
+    db.savings_goals[idx] = { ...db.savings_goals[idx], ...patch };
+    writeDeviceDb(db);
+    setGoals((prev) => prev.map((g) => (g.id === id ? db.savings_goals[idx] : g)));
+  }, []);
 
   const remove = useCallback(async (id: string) => {
-    const res = await fetch(`/api/goals?id=${id}`, { method: "DELETE" });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error ?? "Failed to delete goal");
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    db.savings_goals = db.savings_goals.filter((g) => !(g.id === id && g.user_id === dbUser.id));
+    writeDeviceDb(db);
     setGoals((prev) => prev.filter((g) => g.id !== id));
   }, []);
 

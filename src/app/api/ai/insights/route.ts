@@ -61,15 +61,26 @@ function localInsights(transactions: Transaction[]): Insight[] {
   return insights;
 }
 
-export async function GET() {
-  ensureLocalAdmin();
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const db = readDb();
-  const transactions = db.transactions
-    .filter((t) => t.user_id === user.id)
-    .sort((a, b) => String(b.date).localeCompare(String(a.date))) as Transaction[];
+async function handler(req?: Request) {
+  let transactions: Transaction[] = [];
+  if (req) {
+    try {
+      const body = await req.json();
+      if (Array.isArray(body?.transactions)) transactions = body.transactions as Transaction[];
+    } catch {}
+  }
+  if (transactions.length === 0) {
+    ensureLocalAdmin();
+    const user = await getCurrentUser();
+    if (user) {
+      const db = readDb();
+      transactions = db.transactions
+        .filter((t) => t.user_id === user.id)
+        .sort((a, b) => String(b.date).localeCompare(String(a.date))) as Transaction[];
+    } else if (!req) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  }
 
   const summary = summarize(transactions);
   const breakdown = categoryBreakdown(transactions, "expense");
@@ -100,3 +111,7 @@ Return a short list of actionable insight strings.`;
 
   return NextResponse.json({ insights, aiGenerated, source: aiText ? "gemini" : "local", aiText, summary });
 }
+
+
+export async function GET() { return handler(); }
+export async function POST(req: Request) { return handler(req); }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Budget } from "@/types";
 import { useAuth } from "@/context/AuthContext";
+import { getCurrentDeviceUser, nowIso, readDeviceDb, uid, writeDeviceDb } from "@/lib/client/store";
 
 export function useBudgets() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
@@ -12,16 +13,17 @@ export function useBudgets() {
 
   const load = useCallback(async () => {
     if (!user) {
+      setBudgets([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/budgets");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to load budgets");
-      setBudgets(json.data ?? []);
+      const dbUser = getCurrentDeviceUser();
+      if (!dbUser) throw new Error("Not authenticated");
+      const db = readDeviceDb();
+      setBudgets(db.budgets.filter((b) => b.user_id === dbUser.id) as Budget[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load budgets");
     } finally {
@@ -36,13 +38,16 @@ export function useBudgets() {
 
   const save = useCallback(
     async (input: { id?: string; category: string; monthly_limit: number }) => {
-      const res = await fetch("/api/budgets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to save budget");
+      const dbUser = getCurrentDeviceUser();
+      if (!dbUser) throw new Error("Not authenticated");
+      const db = readDeviceDb();
+      if (input.id) {
+        const idx = db.budgets.findIndex((b) => b.id === input.id && b.user_id === dbUser.id);
+        if (idx >= 0) db.budgets[idx] = { ...db.budgets[idx], category: input.category, monthly_limit: input.monthly_limit, updated_at: nowIso() };
+      } else {
+        db.budgets.push({ id: uid(), user_id: dbUser.id, category: input.category, monthly_limit: input.monthly_limit, created_at: nowIso() });
+      }
+      writeDeviceDb(db);
       await load();
     },
     [load]

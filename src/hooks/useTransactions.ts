@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Transaction, TransactionType } from "@/types";
 import { useAuth } from "@/context/AuthContext";
+import { getCurrentDeviceUser, nowIso, readDeviceDb, uid, writeDeviceDb } from "@/lib/client/store";
 
 export interface TransactionFilters {
   page?: number;
@@ -22,18 +23,10 @@ export interface TransactionResult {
 }
 
 const EMPTY: TransactionResult = { transactions: [], total: 0, page: 1, pageSize: 10, totalPages: 1 };
-
-/**
- * Every `useTransactions` instance keeps its own state. Mutations happen inside
- * the transaction modal (a separate hook instance), so lists elsewhere on the
- * page need to be told to reload. A window event keeps those instances in sync.
- */
 const TRANSACTIONS_CHANGED_EVENT = "spendwise:transactions-changed";
 
 function notifyTransactionsChanged() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(TRANSACTIONS_CHANGED_EVENT));
-  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(TRANSACTIONS_CHANGED_EVENT));
 }
 
 export function useTransactions(filters: TransactionFilters = {}) {
@@ -42,40 +35,48 @@ export function useTransactions(filters: TransactionFilters = {}) {
   const [error, setError] = useState<string | null>(null);
   const { user, loading: authLoading } = useAuth();
 
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-    if (filters.page) params.set("page", String(filters.page));
-    if (filters.pageSize) params.set("pageSize", String(filters.pageSize));
-    if (filters.search) params.set("search", filters.search);
-    if (filters.category && filters.category !== "all") params.set("category", filters.category);
-    if (filters.type && filters.type !== "all") params.set("type", filters.type);
-    if (filters.month && filters.month !== "all") params.set("month", filters.month);
-    return params.toString();
-  }, [filters.page, filters.pageSize, filters.search, filters.category, filters.type, filters.month]);
-
   const load = useCallback(async () => {
     if (!user) {
+      setResult(EMPTY);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/transactions?${queryString}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to load transactions");
-      setResult(json.data);
+      const dbUser = getCurrentDeviceUser();
+      if (!dbUser) throw new Error("Not authenticated");
+      const db = readDeviceDb();
+      let rows = db.transactions.filter((t) => t.user_id === dbUser.id);
+      const type = filters.type && filters.type !== "all" ? filters.type : "";
+      const category = filters.category && filters.category !== "all" ? filters.category : "";
+      const month = filters.month && filters.month !== "all" ? filters.month : "";
+      const search = (filters.search ?? "").trim().toLowerCase();
+      if (type === "income" || type === "expense") rows = rows.filter((t) => t.type === type);
+      if (category) rows = rows.filter((t) => t.category === category);
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) rows = rows.filter((t) => String(t.date).startsWith(month));
+      if (search) rows = rows.filter((t) => `${t.description} ${t.category}`.toLowerCase().includes(search));
+      rows.sort((a, b) => {
+        const d = String(b.date).localeCompare(String(a.date));
+        if (d !== 0) return d;
+        return String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""));
+      });
+      const page = Math.max(1, filters.page ?? 1);
+      const pageSize = Math.min(500, Math.max(1, filters.pageSize ?? 10));
+      const total = rows.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const start = (page - 1) * pageSize;
+      setResult({ transactions: rows.slice(start, start + pageSize) as Transaction[], total, page, pageSize, totalPages });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load transactions");
     } finally {
       setLoading(false);
     }
-  }, [queryString, user]);
+  }, [user, filters.page, filters.pageSize, filters.search, filters.category, filters.type, filters.month]);
 
   useEffect(() => {
     if (authLoading) return;
-    const t = setTimeout(() => void load(), 250);
-    return () => clearTimeout(t);
+    void load();
   }, [authLoading, load]);
 
   useEffect(() => {
@@ -84,45 +85,36 @@ export function useTransactions(filters: TransactionFilters = {}) {
     return () => window.removeEventListener(TRANSACTIONS_CHANGED_EVENT, onChange);
   }, [load]);
 
-  const add = useCallback(
-    async (input: Omit<Transaction, "id" | "user_id" | "created_at">) => {
-      const res = await fetch("/api/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to add transaction");
-      notifyTransactionsChanged();
-      return json.data as Transaction;
-    },
-    []
-  );
+  const add = useCallback(async (input: Omit<Transaction, "id" | "user_id" | "created_at">) => {
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    const row: Transaction = { id: uid(), user_id: dbUser.id, ...input, created_at: nowIso() };
+    db.transactions.push(row);
+    writeDeviceDb(db);
+    notifyTransactionsChanged();
+    return row;
+  }, []);
 
-  const update = useCallback(
-    async (id: string, patch: Partial<Transaction>) => {
-      const res = await fetch("/api/transactions", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...patch }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to update transaction");
-      notifyTransactionsChanged();
-    },
-    []
-  );
+  const update = useCallback(async (id: string, patch: Partial<Transaction>) => {
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    const idx = db.transactions.findIndex((t) => t.id === id && t.user_id === dbUser.id);
+    if (idx < 0) throw new Error("Transaction not found");
+    db.transactions[idx] = { ...db.transactions[idx], ...patch, updated_at: nowIso() };
+    writeDeviceDb(db);
+    notifyTransactionsChanged();
+  }, []);
 
-  const remove = useCallback(
-    async (id: string) => {
-      if (!user) throw new Error("Not authenticated");
-      const res = await fetch(`/api/transactions?id=${id}`, { method: "DELETE" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to delete transaction");
-      notifyTransactionsChanged();
-    },
-    [user]
-  );
+  const remove = useCallback(async (id: string) => {
+    const dbUser = getCurrentDeviceUser();
+    if (!dbUser) throw new Error("Not authenticated");
+    const db = readDeviceDb();
+    db.transactions = db.transactions.filter((t) => !(t.id === id && t.user_id === dbUser.id));
+    writeDeviceDb(db);
+    notifyTransactionsChanged();
+  }, []);
 
   return { ...result, loading, error, reload: load, add, update, remove };
 }

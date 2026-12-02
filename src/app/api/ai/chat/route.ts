@@ -8,18 +8,21 @@ const FALLBACK_REPLY =
   "I couldn't reach the AI service right now. Based on your saved data, here is what I suggest: track every expense for a week, cook at home twice more this week, and set a monthly savings target of 20% of income. Open the AI Assistant once Gemini is configured for personalized insights.";
 
 export async function POST(req: Request) {
-  ensureLocalAdmin();
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const lastUser = [...messages].reverse().find((m: { role: string }) => m?.role === "user");
   const question = typeof lastUser?.content === "string" ? lastUser.content : "Give me my spending insights";
 
-  const db = readDb();
-  const transactions = db.transactions
-    .filter((t) => t.user_id === user.id)
+  let transactions: any[] = Array.isArray(body?.transactions) ? body.transactions : [];
+  if (transactions.length === 0) {
+    ensureLocalAdmin();
+    const user = await getCurrentUser();
+    if (user) {
+      const db = readDb();
+      transactions = db.transactions.filter((t) => t.user_id === user.id);
+    }
+  }
+  transactions = transactions
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 50)
     .map((t) => ({ type: t.type, amount: t.amount, category: t.category, description: t.description, date: t.date }));

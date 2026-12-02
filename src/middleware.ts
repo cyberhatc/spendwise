@@ -16,7 +16,7 @@ const PROTECTED_PREFIXES = [
 ];
 
 const AUTH_ROUTES = ["/login", "/signup", "/forgot-password"];
-const SESSION_COOKIE = "spendwise_session";
+const SESSION_COOKIE = "spendwise_device_auth";
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
